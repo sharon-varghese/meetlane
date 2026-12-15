@@ -1,0 +1,1 @@
+Async Alembic environment. Run from api/: `make revision m="message"` then `make upgrade`.

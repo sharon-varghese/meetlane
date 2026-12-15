@@ -1,0 +1,47 @@
+[project]
+name = "meetlane-api"
+version = "0.1.0"
+description = "Meetlane API: accounts, meetings, waiting room, host controls and chat on top of LiveKit"
+readme = "README.md"
+requires-python = ">=3.12"
+dependencies = [
+    "alembic>=1.17",
+    "asyncpg>=0.30",
+    "fastapi[standard]>=0.121",
+    "livekit-api>=1.0",
+    "loguru>=0.7.3",
+    "pwdlib[argon2]>=0.3",
+    "pydantic-settings>=2.12",
+    "pydantic[email]>=2.12",
+    "pyjwt>=2.10",
+    "python-dotenv>=1.2",
+    "redis>=6.0",
+    "sqlalchemy[asyncio]>=2.0.44",
+]
+
+[dependency-groups]
+dev = [
+    "aiosqlite>=0.21",
+    "fakeredis>=2.32",
+    "httpx>=0.28",
+    "pytest>=8.4",
+    "pytest-asyncio>=1.2",
+    "pytest-timeout>=2.4",
+    "ruff>=0.14",
+]
+
+[tool.ruff]
+line-length = 100
+extend-exclude = ["src/db/alembic/versions"]
+target-version = "py312"
+
+[tool.ruff.lint]
+select = ["E", "F", "I", "B", "UP", "ASYNC"]
+# B008: FastAPI `Depends(...)` defaults are the house style. E501: the formatter owns line length.
+ignore = ["B008", "E501"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+pythonpath = [".", "tests"]
+asyncio_default_fixture_loop_scope = "function"
+timeout = 60

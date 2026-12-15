@@ -1,0 +1,141 @@
+# Fixed project name, so volumes do not depend on the folder name.
+name: meetlane
+
+services:
+  # ---------------------------------------------------------------- infrastructure
+  postgres:
+    image: postgres:17-alpine
+    container_name: meetlane-postgres
+    profiles: ["dev", "prod"]
+    environment:
+      POSTGRES_USER: ${POSTGRES_USER:-zoom}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-zoom}
+      POSTGRES_DB: ${POSTGRES_DB:-zoom}
+    ports:
+      - "127.0.0.1:${POSTGRES_PORT:-5433}:5432"
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-zoom} -d ${POSTGRES_DB:-zoom}"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+    networks:
+      - meetlane
+    restart: unless-stopped
+
+  redis:
+    image: redis:7-alpine
+    container_name: meetlane-redis
+    profiles: ["dev", "prod"]
+    command: ["redis-server", "--appendonly", "yes"]
+    ports:
+      - "127.0.0.1:${REDIS_PORT:-6380}:6379"
+    volumes:
+      - redis_data:/data
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+    networks:
+      - meetlane
+    restart: unless-stopped
+
+  # LiveKit for local development: API key "devkey", secret "secret".
+  # --node-ip is the address browsers send media to; set LAN_IP in ./.env to
+  # your PC's LAN address so phones on the same Wi-Fi can reach it.
+  livekit-dev:
+    image: livekit/livekit-server:v1.9
+    container_name: meetlane-livekit-dev
+    profiles: ["dev"]
+    command: ["--dev", "--bind", "0.0.0.0", "--node-ip", "${LAN_IP:-127.0.0.1}"]
+    ports:
+      - "7880:7880" # HTTP API + WebSocket signaling
+      - "7881:7881" # WebRTC over TCP
+      - "7882:7882/udp" # WebRTC over UDP (single muxed port in dev mode)
+    networks:
+      - meetlane
+    restart: unless-stopped
+
+  # HTTPS proxy for testing from other devices on the LAN (`make lan`).
+  lan-proxy:
+    image: caddy:2-alpine
+    container_name: meetlane-lan-proxy
+    profiles: ["lan"]
+    environment:
+      LAN_IP: ${LAN_IP:-}
+    ports:
+      - "80:80" # redirects http://<LAN_IP> to https://
+      - "443:443"
+    volumes:
+      - ./deployment/Caddyfile.lan:/etc/caddy/Caddyfile:ro
+      - caddy_data:/data # keeps the local CA, so the cert warning appears once
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
+    depends_on:
+      - livekit-dev
+    networks:
+      - meetlane
+    restart: unless-stopped
+
+  # LiveKit for production. Host networking avoids Docker's NAT on the large
+  # UDP port range WebRTC needs. Configure deployment/livekit.yaml first.
+  livekit:
+    image: livekit/livekit-server:v1.9
+    container_name: meetlane-livekit
+    profiles: ["prod"]
+    network_mode: host
+    command: ["--config", "/etc/livekit.yaml"]
+    volumes:
+      - ./deployment/livekit.yaml:/etc/livekit.yaml:ro
+    restart: unless-stopped
+
+  # ---------------------------------------------------------------- application
+  api:
+    build:
+      context: ./api
+      dockerfile: Dockerfile
+    container_name: meetlane-api
+    profiles: ["prod"]
+    ports:
+      - "127.0.0.1:8000:8000"
+    env_file:
+      - api/.env
+    environment:
+      ENVIRONMENT: production
+    extra_hosts:
+      - "host.docker.internal:host-gateway" # reach the host-networked LiveKit
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+    networks:
+      - meetlane
+    restart: unless-stopped
+
+  frontend:
+    build:
+      context: ./frontend
+      dockerfile: Dockerfile
+    container_name: meetlane-frontend
+    profiles: ["prod"]
+    ports:
+      - "127.0.0.1:3000:5000"
+    env_file:
+      - frontend/.env
+    depends_on:
+      - api
+    networks:
+      - meetlane
+    restart: unless-stopped
+
+networks:
+  meetlane:
+    driver: bridge
+
+volumes:
+  postgres_data:
+  redis_data:
+  caddy_data:
